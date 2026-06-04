@@ -1,0 +1,27 @@
+# Datos y outputs grandes
+*.parquet
+*.csv
+*.xlsx
+*.xlsm
+*.pth
+trades_log.csv
+
+# Credenciales
+credenciales_proyecto_google_cloud.json
+credenciales.ipynb
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.env
+
+# Entorno virtual
+venvMario/
+
+# IDE
+.idea/
+.vscode/
+
+# Outputs generados
+Outputs/

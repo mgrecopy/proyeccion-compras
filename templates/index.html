@@ -1,0 +1,183 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crypto Trading Bot Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #1a202c;
+            color: #e2e8f0;
+            font-family: 'Inter', sans-serif;
+        }
+        .price-up {
+            color: #10b981;
+            animation: pulse 0.5s;
+        }
+        .price-down {
+            color: #ef4444;
+            animation: pulse 0.5s;
+        }
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+        .card {
+            background-color: #2d3748;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .table-row:hover {
+            background-color: #4a5568;
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+    <!-- Navigation Bar -->
+    <nav class="bg-gray-900 p-4 flex justify-between items-center">
+        <div class="text-2xl font-bold text-yellow-400">Trading Bot Dashboard</div>
+        <div class="text-sm">Last Updated: <span id="last-updated">Loading...</span></div>
+    </nav>
+
+    <!-- Main Dashboard -->
+    <div class="container mx-auto p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Bot Balances Card -->
+        <div class="card p-6">
+            <h2 class="text-xl font-semibold mb-4">Bot Balances (Target: $1,000)</h2>
+            <table class="w-full text-left">
+                <thead>
+                    <tr class="bg-gray-700">
+                        <th class="p-2">Bot</th>
+                        <th class="p-2">Total Equity</th>
+                        <th class="p-2">Disponible 💰</th>
+                        <th class="p-2">Bloqueado 🔒</th>
+                    </tr>
+                </thead>
+                <tbody id="balances">
+                    {% for bot, equity in equities.items() %}
+                    <tr class="table-row border-b border-gray-600">
+                        <td class="p-2">{{ bot }}</td>
+                        <td class="p-2 {% if equity >= initial_balance %}text-green-400{% else %}text-red-400{% endif %}">${{ equity|round(2) }}</td>
+                        <td class="p-2">${{ wallet_balances[bot]|round(2) }}</td>
+                        <td class="p-2">${{ margin_used[bot]|round(2) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Real-Time Prices Card -->
+        <div class="card p-6">
+            <h2 class="text-xl font-semibold mb-4">Real-Time Prices (USDT)</h2>
+            <div id="prices" class="space-y-4">
+                {% for symbol, price in prices.items() %}
+                <div class="flex justify-between items-center p-2 bg-gray-800 rounded">
+                    <span>{{ symbol }}</span>
+                    <span class="price-neutral">${{ price|round(2) }} USDT</span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Recent Trades Table -->
+        <div class="card p-6 md:col-span-3">
+            <h2 class="text-xl font-semibold mb-4">Recent Trades (Last 6)</h2>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left">
+                    <thead>
+                        <tr class="bg-gray-700">
+                            <th class="p-2">Trade Details</th>
+                        </tr>
+                    </thead>
+                    <tbody id="trades">
+                        {% for trade in trades %}
+                        <tr class="table-row border-b border-gray-600">
+                            <td class="p-2 {% if 'LIQUIDATED' in trade or 'Loss' in trade %}text-red-400{% elif 'PNL: $' in trade and '$-' not in trade %}text-green-400{% endif %}">
+                                {{ trade }}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let lastPrices = {};
+        const initialBalance = {{ initial_balance }};
+
+        function connectWebSocket() {
+            const ws = new WebSocket("ws://" + window.location.host + "/ws");
+            ws.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                const balancesList = document.getElementById("balances");
+                const tradesList = document.getElementById("trades");
+                const pricesList = document.getElementById("prices");
+                const lastUpdated = document.getElementById("last-updated");
+
+                // Update last updated time
+                lastUpdated.textContent = new Date().toLocaleString();
+
+                // Update balances as table rows
+                balancesList.innerHTML = "";
+                for (const bot of Object.keys(data.equities)) {
+                    const equity = data.equities[bot];
+                    const wallet = data.wallet_balances ? data.wallet_balances[bot] : 0;
+                    const margin = data.margin_used ? data.margin_used[bot] : 0;
+                    const tr = document.createElement("tr");
+                    tr.className = "table-row border-b border-gray-600";
+                    tr.innerHTML = `
+                        <td class="p-2">${bot}</td>
+                        <td class="p-2 ${equity >= initialBalance ? 'text-green-400' : 'text-red-400'}">$${equity.toFixed(2)}</td>
+                        <td class="p-2">$${wallet.toFixed(2)}</td>
+                        <td class="p-2">$${margin.toFixed(2)}</td>
+                    `;
+                    balancesList.appendChild(tr);
+                }
+
+                // Update prices
+                pricesList.innerHTML = "";
+                for (const [symbol, price] of Object.entries(data.prices)) {
+                    const div = document.createElement("div");
+                    div.className = "flex justify-between items-center p-2 bg-gray-800 rounded";
+                    let priceClass = "price-neutral";
+                    if (lastPrices[symbol] !== undefined) {
+                        priceClass = price > lastPrices[symbol] ? "price-up" : price < lastPrices[symbol] ? "price-down" : "price-neutral";
+                    }
+                    lastPrices[symbol] = price;
+                    div.innerHTML = `
+                        <span>${symbol}</span>
+                        <span class="${priceClass}">${price.toFixed(2)} USDT</span>
+                    `;
+                    pricesList.appendChild(div);
+                }
+
+                // Update trades
+                tradesList.innerHTML = "";
+                data.trades.forEach(trade => {
+                    const tr = document.createElement("tr");
+                    tr.className = "table-row border-b border-gray-600";
+                    const isLoss = trade.includes("LIQUIDATED") || trade.includes("Loss");
+                    const pnlMatch = trade.match(/PNL ([-]?\d+\.\d+)/);
+                    const isProfit = pnlMatch && parseFloat(pnlMatch[1]) > 0;
+                    tr.innerHTML = `
+                        <td class="p-2 ${isLoss ? 'text-red-400' : isProfit ? 'text-green-400' : ''}">
+                            ${trade}
+                        </td>
+                    `;
+                    tradesList.appendChild(tr);
+                });
+            };
+            ws.onclose = function() {
+                console.log("WebSocket closed, attempting to reconnect...");
+                setTimeout(connectWebSocket, 5000);
+            };
+        }
+        connectWebSocket();
+    </script>
+</body>
+</html>
